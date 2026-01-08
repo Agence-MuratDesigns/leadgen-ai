@@ -1,0 +1,249 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USERS ====================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          String    @default("CLIENT") // CLIENT, ADMIN, PARTNER
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  leads         Lead[]
+  conversations Conversation[]
+  notifications Notification[]
+
+  // Partner specific
+  partner       Partner?
+}
+
+// ==================== LEADS ====================
+
+model Lead {
+  id              String    @id @default(cuid())
+  userId          String?
+
+  // Project info
+  projectType     String    // RENOVATION, ISOLATION, CHAUFFAGE, MENUISERIE, etc.
+  description     String
+  summary         String?   // AI generated summary
+
+  // Location
+  address         String?
+  city            String?
+  postalCode      String?
+  department      String?
+
+  // Details
+  budget          String?   // LOW, MEDIUM, HIGH, PREMIUM
+  urgency         String?   // URGENT, SOON, FLEXIBLE
+  propertyType    String?   // HOUSE, APARTMENT, COMMERCIAL
+  propertySize    Int?      // in m2
+
+  // Qualification
+  qualityScore    Int       @default(0) // 0-100
+  aiTags          String?   // JSON array of tags
+  aiAnalysis      String?   // JSON object with AI analysis
+
+  // Status
+  status          String    @default("DRAFT") // DRAFT, PENDING_PAYMENT, PAID, QUALIFIED, ASSIGNED, CONTACTED, CONVERTED, CLOSED, REFUNDED
+  paymentStatus   String    @default("PENDING") // PENDING, PAID, REFUNDED
+  paymentId       String?   // Stripe payment intent ID
+  paymentAmount   Int       @default(200) // in cents (2€)
+
+  // Assignment
+  assignedTo      String?   // Partner ID
+  assignedAt      DateTime?
+  contactedAt     DateTime?
+  convertedAt     DateTime?
+
+  // Timestamps
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  paidAt          DateTime?
+
+  // Relations
+  user            User?     @relation(fields: [userId], references: [id])
+  conversation    Conversation?
+  documents       Document[]
+  partner         Partner?  @relation(fields: [assignedTo], references: [id])
+  activities      LeadActivity[]
+}
+
+// ==================== CONVERSATIONS ====================
+
+model Conversation {
+  id          String    @id @default(cuid())
+  leadId      String    @unique
+  userId      String?
+
+  // Status
+  status      String    @default("ACTIVE") // ACTIVE, COMPLETED, ABANDONED
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  // Relations
+  lead        Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user        User?     @relation(fields: [userId], references: [id])
+  messages    Message[]
+}
+
+model Message {
+  id              String    @id @default(cuid())
+  conversationId  String
+
+  // Content
+  role            String    // USER, ASSISTANT, SYSTEM
+  content         String
+  contentType     String    @default("TEXT") // TEXT, AUDIO, IMAGE
+
+  // Audio specific
+  audioUrl        String?
+  audioDuration   Int?      // in seconds
+  transcription   String?
+
+  // Metadata
+  metadata        String?   // JSON object for additional data
+
+  // Timestamps
+  createdAt       DateTime  @default(now())
+
+  // Relations
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+// ==================== DOCUMENTS ====================
+
+model Document {
+  id          String    @id @default(cuid())
+  leadId      String
+
+  // File info
+  fileName    String
+  fileType    String    // image/jpeg, image/png, application/pdf
+  fileSize    Int       // in bytes
+  fileUrl     String
+
+  // Metadata
+  category    String?   // PHOTO, PLAN, QUOTE, OTHER
+  description String?
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+
+  // Relations
+  lead        Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+}
+
+// ==================== PARTNERS ====================
+
+model Partner {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+
+  // Company info
+  companyName     String
+  siret           String?
+
+  // Contact
+  contactEmail    String
+  contactPhone    String
+
+  // Coverage
+  departments     String    // JSON array of department codes
+  serviceTypes    String    // JSON array of service types
+
+  // Settings
+  maxLeadsPerMonth Int      @default(50)
+  currentMonthLeads Int     @default(0)
+  isActive        Boolean   @default(true)
+
+  // Pricing
+  pricePerLead    Int       @default(1500) // in cents (15€)
+
+  // Stats
+  totalLeadsReceived Int    @default(0)
+  totalLeadsConverted Int   @default(0)
+  conversionRate  Float     @default(0)
+
+  // Timestamps
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  user            User      @relation(fields: [userId], references: [id])
+  leads           Lead[]
+}
+
+// ==================== LEAD ACTIVITIES ====================
+
+model LeadActivity {
+  id          String    @id @default(cuid())
+  leadId      String
+
+  // Activity info
+  type        String    // CREATED, STATUS_CHANGE, PAYMENT, ASSIGNED, CONTACTED, NOTE, etc.
+  description String
+  metadata    String?   // JSON object for additional data
+
+  // Actor
+  actorId     String?   // User who performed the action
+  actorType   String?   // SYSTEM, USER, ADMIN, PARTNER
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+
+  // Relations
+  lead        Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+}
+
+// ==================== NOTIFICATIONS ====================
+
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String
+
+  // Content
+  type        String    // LEAD_NEW, LEAD_ASSIGNED, PAYMENT_SUCCESS, etc.
+  title       String
+  message     String
+  link        String?
+
+  // Status
+  isRead      Boolean   @default(false)
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  readAt      DateTime?
+
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==================== SETTINGS ====================
+
+model Setting {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  value       String
+  description String?
+  updatedAt   DateTime  @updatedAt
+}
